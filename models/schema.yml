@@ -2,18 +2,33 @@ version: 2
 
 seeds:
   - name: monitored_assets
-    description: Real stablecoin contract metadata used for filtered analytics.
+    description: >
+      Real Ethereum stablecoin contract metadata (USDC, USDT, DAI).
+      Used to filter token transfers to monitored assets. No synthetic events.
     columns:
+      - name: asset_name
+        description: Full asset name (e.g. USD Coin).
+      - name: asset_symbol
+        description: Ticker symbol used across marts and the dashboard.
+        tests:
+          - not_null
+      - name: asset_type
+        description: Token standard (e.g. erc20).
+      - name: chain
+        description: Chain identifier (ethereum).
+      - name: issuer
+        description: Issuing organization (Circle, Tether, MakerDAO).
       - name: contract_address
+        description: Lowercase-ready contract address on Ethereum mainnet.
         tests:
           - not_null
           - unique
-      - name: asset_symbol
-        tests:
-          - not_null
+      - name: decimals
+        description: Token decimals used to normalize raw transfer quantities.
 
 models:
   - name: stg_monitored_assets
+    description: Cleaned seed of monitored stablecoin contracts.
     columns:
       - name: contract_address
         tests:
@@ -21,6 +36,7 @@ models:
           - unique
 
   - name: stg_eth_blocks
+    description: Recent Ethereum blocks with typed timestamps and base fee.
     columns:
       - name: block_number
         tests:
@@ -28,6 +44,7 @@ models:
           - unique
 
   - name: stg_eth_transactions
+    description: Recent Ethereum transactions with standardized addresses and dates.
     columns:
       - name: transaction_hash
         tests:
@@ -35,13 +52,32 @@ models:
           - unique
 
   - name: stg_eth_receipts
+    description: Transaction receipts with gas usage, effective price, and status.
     columns:
       - name: transaction_hash
         tests:
           - not_null
           - unique
 
+  - name: stg_eth_token_transfers
+    description: >
+      Recent ERC-20 transfer events (lookback-filtered) with lowercase addresses
+      and raw quantity as BIGNUMERIC.
+    columns:
+      - name: transaction_hash
+        description: Parent transaction hash.
+      - name: token_address
+        description: Token contract address.
+      - name: quantity_raw
+        description: Raw on-chain quantity before decimal scaling.
+
+  - name: stg_eth_accounts
+    description: Account metadata used to flag contracts vs EOAs in wallet marts.
+
   - name: dim_stablecoin_wallet_activity
+    description: >
+      Wallet-level inflow, outflow, net flow, activity span, and contract flag
+      for monitored stablecoins. Primary grain: asset_symbol + wallet_address.
     columns:
       - name: wallet_address
         tests:
@@ -49,15 +85,34 @@ models:
       - name: asset_symbol
         tests:
           - not_null
+      - name: gross_inflow
+        description: Sum of inbound token quantity.
+      - name: gross_outflow
+        description: Sum of outbound token quantity.
+      - name: net_flow
+        description: gross_inflow − gross_outflow.
+      - name: is_contract
+        description: True when the address is flagged as a contract in accounts.
 
   - name: fct_daily_network_activity
+    description: >
+      Daily Ethereum network activity for the lookback window — transactions,
+      active senders/receivers, success count, gas, and average base fee.
+      Primary grain: block_date.
     columns:
       - name: block_date
         tests:
           - not_null
           - unique
+      - name: transaction_count
+        description: Count of transactions on the day.
+      - name: total_gas_paid_eth
+        description: Estimated gas paid in ETH (effective gas price × gas used).
 
   - name: fct_stablecoin_daily_flows
+    description: >
+      Daily per-stablecoin transfer volume, mint/burn quantities, net issuance,
+      and active wallet counts. Primary grain: block_date + asset_symbol.
     columns:
       - name: block_date
         tests:
@@ -65,10 +120,23 @@ models:
       - name: asset_symbol
         tests:
           - not_null
+      - name: quantity_transferred
+        description: Sum of decimal-normalized transfer quantities.
+      - name: minted_quantity
+        description: Quantity from the zero address (mint heuristic).
+      - name: burned_quantity
+        description: Quantity to the zero address (burn heuristic).
+      - name: net_issuance
+        description: minted_quantity − burned_quantity.
 
   - name: fct_stablecoin_network_share
+    description: >
+      Daily aggregate of monitored stablecoin activity vs total network
+      transaction count. Primary grain: block_date.
     columns:
       - name: block_date
         tests:
           - not_null
           - unique
+      - name: share_of_network_transactions
+        description: stablecoin_transaction_count / network_transaction_count.

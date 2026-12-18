@@ -1,5 +1,7 @@
 {{ config(materialized='view') }}
 
+-- ERC-20 transfers in the lookback window; addresses lowercased, quantity kept raw.
+
 select
   transaction_hash,
   timestamp(block_timestamp) as block_timestamp,

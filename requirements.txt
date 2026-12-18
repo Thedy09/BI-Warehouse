@@ -1,6 +1,7 @@
-db-dtypes
-dbt-bigquery
-google-cloud-bigquery
-pandas
-plotly
-streamlit
+# Runtime — dashboard, BigQuery client, dbt adapter
+db-dtypes>=1.2.0,<2
+dbt-bigquery>=1.7.0,<2
+google-cloud-bigquery>=3.14.0,<4
+pandas>=2.0.0,<3
+plotly>=5.18.0,<6
+streamlit>=1.32.0,<2

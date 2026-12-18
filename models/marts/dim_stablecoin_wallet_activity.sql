@@ -1,5 +1,8 @@
 {{ config(materialized='table') }}
 
+-- Wallet activity dimension for monitored stablecoins.
+-- Grain: asset_symbol + wallet_address. Includes EOA vs contract flag.
+
 with stablecoin_transfers as (
   select
     a.asset_name,

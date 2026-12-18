@@ -1,111 +1,107 @@
 # Stablecoin Intelligence Warehouse
 
-An Analytics Engineering portfolio project for blockchain business intelligence.
+**Analytics engineering portfolio project** — model real Ethereum stablecoin activity in BigQuery with `dbt`, then serve decision-ready marts through a Streamlit dashboard and an AI-ready ops brief.
 
-This repository models real Ethereum stablecoin activity in BigQuery with `dbt`, then exposes the resulting marts through an interactive Streamlit dashboard and an AI-ready analyst brief. The focus is operational monitoring for USDC, USDT, and DAI rather than notebook-style exploration.
+Built by [Yao Théodore Dorvi (Thedy09)](https://github.com/Thedy09) as a client-shaped BI deliverable for Data Scientist / AI Engineer portfolios: warehouse-first modeling, not notebook exploration.
 
-## What this project shows
+## Problem
 
-- Warehouse-first analytics engineering with layered `dbt` models
-- Real blockchain data modeling on top of Google Cloud public datasets
-- Decision-support marts for flows, issuance, network share, and wallet activity
-- A live reporting layer in Streamlit that reads directly from BigQuery
-- Python support scripts for exports and AI-assisted brief generation
+Stablecoin desks and on-chain risk teams need recurring answers that raw chain explorers do not give cleanly:
+
+- How much USDC / USDT / DAI volume moved today?
+- Which asset drove the change, and was it mint, burn, or transfer flow?
+- What share of Ethereum transaction activity came from tracked stablecoins?
+- Which wallets show unusual net flow or concentration and deserve analyst review?
+
+## Approach
+
+1. **Ingest** public Ethereum tables from Google Cloud Blockchain Analytics (no synthetic events in the repo).
+2. **Model** with layered `dbt` (sources → staging → marts) and a small seed of real contract metadata.
+3. **Serve** interactive reporting in Streamlit (live BigQuery or CSV fallback).
+4. **Package** an ops brief + JSON context pack for AI-assisted triage.
+
+## Outcomes (what reviewers can inspect)
+
+| Deliverable | Location |
+| --- | --- |
+| Daily network activity mart | [`models/marts/fct_daily_network_activity.sql`](models/marts/fct_daily_network_activity.sql) |
+| Per-asset flows, mint, burn, issuance | [`models/marts/fct_stablecoin_daily_flows.sql`](models/marts/fct_stablecoin_daily_flows.sql) |
+| Stablecoin share of network txs | [`models/marts/fct_stablecoin_network_share.sql`](models/marts/fct_stablecoin_network_share.sql) |
+| Wallet inflow / outflow / net flow | [`models/marts/dim_stablecoin_wallet_activity.sql`](models/marts/dim_stablecoin_wallet_activity.sql) |
+| Interactive dashboard | [`streamlit_app.py`](streamlit_app.py) |
+| Export + LLM brief scripts | [`scripts/`](scripts/) |
+
+Tracked assets (real contracts only): USDC, USDT, DAI — see [`seeds/monitored_assets.csv`](seeds/monitored_assets.csv).
 
 ## Stack
 
-- BigQuery
-- dbt
-- Python
-- Streamlit
-- Plotly
-- GitHub Actions
-
-## Business use case
-
-The project is shaped like a BI team deliverable for stablecoin monitoring:
-
-- How much stablecoin volume moved today?
-- Which issuer or asset drove the change?
-- What share of Ethereum activity came from tracked stablecoins?
-- Which wallets deserve analyst review because of unusual net flow or concentration?
-
-## Data sources
-
-The source data comes from the Google Cloud public Ethereum dataset:
-
-- `bigquery-public-data.goog_blockchain_ethereum_mainnet_us.blocks`
-- `bigquery-public-data.goog_blockchain_ethereum_mainnet_us.transactions`
-- `bigquery-public-data.goog_blockchain_ethereum_mainnet_us.receipts`
-- `bigquery-public-data.goog_blockchain_ethereum_mainnet_us.token_transfers`
-- `bigquery-public-data.goog_blockchain_ethereum_mainnet_us.accounts`
-
-Tracked assets are defined in [`seeds/monitored_assets.csv`](seeds/monitored_assets.csv). The repository contains real contract metadata only. No synthetic blockchain events are stored in the repo.
+BigQuery · dbt · Python · Streamlit · Plotly · GitHub Actions
 
 ## Architecture
 
-```text
-Google public blockchain tables
-        ->
-dbt staging models
-        ->
-dbt marts for stablecoin intelligence
-        ->
-Streamlit dashboard + analyst brief
+```mermaid
+flowchart LR
+  subgraph sources [Sources]
+    BQ["BigQuery public Ethereum<br/>blocks · txs · receipts · transfers · accounts"]
+    Seed["Seed: monitored_assets.csv<br/>USDC · USDT · DAI"]
+  end
+
+  subgraph dbt [dbt warehouse]
+    Stg["Staging views<br/>typed · lowercased · lookback filter"]
+    Marts["Marts<br/>network · flows · share · wallets"]
+  end
+
+  subgraph serve [Reporting]
+    App["Streamlit dashboard"]
+    Brief["Ops brief + LLM JSON context"]
+  end
+
+  BQ --> Stg
+  Seed --> Stg
+  Stg --> Marts
+  Marts --> App
+  Marts --> Brief
 ```
 
-More detail is available in [`docs/architecture.md`](docs/architecture.md).
-
-## Core models
-
-- [`models/marts/fct_daily_network_activity.sql`](models/marts/fct_daily_network_activity.sql): network-level daily activity and gas metrics
-- [`models/marts/fct_stablecoin_daily_flows.sql`](models/marts/fct_stablecoin_daily_flows.sql): per-stablecoin daily flows, mint, burn, and active wallet metrics
-- [`models/marts/fct_stablecoin_network_share.sql`](models/marts/fct_stablecoin_network_share.sql): stablecoin share of Ethereum transaction activity
-- [`models/marts/dim_stablecoin_wallet_activity.sql`](models/marts/dim_stablecoin_wallet_activity.sql): wallet-level inflow, outflow, net flow, and contract flag
+More detail: [`docs/architecture.md`](docs/architecture.md).
 
 ## Dashboard
 
-The dashboard lives in [`streamlit_app.py`](streamlit_app.py) and prefers live BigQuery reads.
+[`streamlit_app.py`](streamlit_app.py) prefers **live BigQuery** reads from the sidebar.
 
-It supports:
+Capabilities once connected:
 
-- direct BigQuery loading from the sidebar
-- date range filtering
-- asset filtering across USDC, USDT, and DAI
-- wallet segment filtering for EOAs vs contracts
-- top-wallet ranking by net flow, inflow, outflow, or transaction count
-- an auto-generated ops brief and JSON context pack
+- Date range, asset (USDC / USDT / DAI), and wallet segment filters (EOA vs contract)
+- Overview KPIs and trends (network activity, stablecoin share, volume)
+- Asset deep-dive (transfers, mint vs burn vs net issuance)
+- Top-wallet ranking by net flow, inflow, outflow, or transaction count
+- Auto-generated ops brief + downloadable Markdown / JSON context
 
-## Demo
-
-Current UI preview before a BigQuery connection is loaded:
+### Demo preview (empty state — before GCP connection)
 
 ![Dashboard empty state](docs/images/dashboard-empty-state.png)
 
-Demo notes:
-
-- the dashboard is designed to connect live to BigQuery from the sidebar
-- the screenshot above shows the initial connection state before warehouse tables are loaded
-- once connected, the app exposes interactive views for `Overview`, `Assets`, `Wallets`, and `Ops Brief`
-- a future improvement is to publish a hosted demo after a stable GCP setup is in place
+The screenshot shows the intentional empty / connect state. It does **not** invent live warehouse results. After `dbt` models exist in your dataset, use **Mode = BigQuery** in the sidebar and click **Load from BigQuery**.
 
 ## Repository structure
 
 ```text
 .
-├── models/
-├── queries/
-├── scripts/
-├── seeds/
-├── docs/
-├── .github/workflows/
-├── streamlit_app.py
+├── models/                 # dbt sources, staging, marts, schema tests
+├── seeds/                  # Real stablecoin contract metadata
+├── queries/                # Export + ad-hoc BigQuery SQL
+├── scripts/                # Exports, LLM brief, repo validation
+├── docs/                   # Architecture + demo images
+├── .github/workflows/      # CI scaffold validation
+├── streamlit_app.py        # Interactive reporting layer
 ├── dbt_project.yml
 ├── profiles.example.yml
 └── requirements.txt
 ```
 
 ## Local setup
+
+**Prerequisites:** Python 3.11+, a GCP project with BigQuery access to the public Ethereum dataset, and Application Default Credentials or a service-account key path.
 
 1. Create an environment and install dependencies:
 
@@ -115,9 +111,9 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-2. Copy [`profiles.example.yml`](profiles.example.yml) to `~/.dbt/profiles.yml` and update your GCP settings.
+2. Copy [`profiles.example.yml`](profiles.example.yml) to `~/.dbt/profiles.yml` and set your GCP project / dataset / keyfile.
 
-3. Export runtime variables:
+3. Export runtime variables (or copy [`.env.example`](.env.example)):
 
 ```bash
 export GCP_PROJECT_ID=your-gcp-project
@@ -126,7 +122,7 @@ export BIGQUERY_LOCATION=US
 export GOOGLE_APPLICATION_CREDENTIALS=/absolute/path/to/service-account.json
 ```
 
-4. Build the warehouse models:
+4. Build warehouse models:
 
 ```bash
 dbt seed
@@ -140,11 +136,13 @@ dbt test
 streamlit run streamlit_app.py
 ```
 
-In the sidebar, leave `Mode = BigQuery`, enter your project and dataset, then click `Load from BigQuery`.
+In the sidebar: leave **Mode = BigQuery**, enter project and dataset, then **Load from BigQuery**.
+
+Or use `make install`, `make dbt-build`, `make dashboard`, `make validate`.
 
 ## Optional export workflow
 
-If you want local CSV artifacts or a portable analyst brief, run:
+For local CSV artifacts or a portable analyst brief:
 
 ```bash
 python3 scripts/run_bigquery_exports.py \
@@ -159,41 +157,32 @@ python3 scripts/build_llm_brief.py \
 
 ## Publish safely
 
-This repository is designed to be published without cloud credentials.
+Do **not** commit credentials or private project dumps:
 
-Do not commit:
-
-- `service-account.json`
+- `service-account.json` / any keyfile
 - `~/.dbt/profiles.yml`
-- `.env`
-- `.streamlit/secrets.toml`
-- generated files containing private project information
+- `.env` / `.streamlit/secrets.toml`
+- generated `artifacts/*` with private project data
 
-Use the provided examples instead:
+Use [`.env.example`](.env.example) and [`profiles.example.yml`](profiles.example.yml) instead.
 
-- [`.env.example`](.env.example)
-- [`profiles.example.yml`](profiles.example.yml)
+## Verification without live BigQuery
 
-## Suggested GitHub presentation
+If GCP credentials are unavailable, you can still validate locally:
 
-To make the repository stronger for recruiters:
+```bash
+python3 scripts/validate_repo.py
+python3 -m compileall scripts streamlit_app.py
+```
 
-- keep the current architecture and SQL models visible
-- keep at least one screenshot of the dashboard in the README
-- add a short note in the README after your first live BigQuery run
-- optionally publish a short Loom or GIF walkthrough
+CI runs the same checks on every push/PR (see [`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Full `dbt run` and live dashboard loads require a configured GCP project.
 
 ## Source references
 
-- Google Cloud Blockchain Analytics:
-  https://docs.cloud.google.com/blockchain-analytics/docs/dataset-ethereum
-  https://docs.cloud.google.com/blockchain-analytics/docs/example-ethereum
-- dbt BigQuery setup:
-  https://docs.getdbt.com/docs/local/connect-data-platform/bigquery-setup
-- Circle USDC contract addresses:
-  https://developers.circle.com/stablecoins/usdc-contract-addresses
-- Tether supported protocols:
-  https://tether.to/en/supported-protocols/
+- [Google Cloud Blockchain Analytics — Ethereum](https://docs.cloud.google.com/blockchain-analytics/docs/dataset-ethereum)
+- [dbt BigQuery setup](https://docs.getdbt.com/docs/local/connect-data-platform/bigquery-setup)
+- [Circle USDC contract addresses](https://developers.circle.com/stablecoins/usdc-contract-addresses)
+- [Tether supported protocols](https://tether.to/en/supported-protocols/)
 
 ## License
 
