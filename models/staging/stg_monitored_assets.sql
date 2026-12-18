@@ -1,5 +1,7 @@
 {{ config(materialized='view') }}
 
+-- Monitored stablecoin contracts from seeds/monitored_assets.csv (real addresses only).
+
 select
   lower(contract_address) as contract_address,
   asset_name,

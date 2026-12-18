@@ -16,3 +16,7 @@ jobs:
         run: python -m compileall scripts streamlit_app.py
       - name: Validate repository scaffold
         run: python scripts/validate_repo.py
+      - name: Install runtime dependencies
+        run: pip install -r requirements.txt
+      - name: Smoke-import support scripts
+        run: python -c "import scripts.build_llm_brief; import scripts.run_bigquery_exports"

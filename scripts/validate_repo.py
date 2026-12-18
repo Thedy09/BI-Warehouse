@@ -11,6 +11,7 @@ REQUIRED_FILES = [
     "profiles.example.yml",
     "requirements.txt",
     "docs/architecture.md",
+    "docs/images/dashboard-empty-state.png",
     "models/sources.yml",
     "models/schema.yml",
     "models/staging/stg_eth_blocks.sql",

@@ -138,7 +138,7 @@ def load_local_csv(path: Path) -> pd.DataFrame:
     return pd.read_csv(path)
 
 
-@st.cache_data(show_spinner="Chargement des datasets depuis BigQuery...", ttl=900)
+@st.cache_data(show_spinner="Loading datasets from BigQuery...", ttl=900)
 def load_bigquery_frames(project: str, dataset: str, location: str) -> dict[str, pd.DataFrame]:
     from google.cloud import bigquery
 
@@ -157,7 +157,7 @@ def load_local_frames() -> dict[str, pd.DataFrame] | None:
 
 
 def load_uploaded_frames() -> dict[str, pd.DataFrame] | None:
-    st.sidebar.markdown("**CSV requis**")
+    st.sidebar.markdown("**Required CSVs**")
     uploads = {
         "daily_network_activity": st.sidebar.file_uploader("daily_network_activity.csv", type="csv", key="upload_network"),
         "stablecoin_daily_flows": st.sidebar.file_uploader("stablecoin_daily_flows.csv", type="csv", key="upload_flows"),
@@ -267,12 +267,16 @@ def latest_with_prior(df: pd.DataFrame, value_column: str) -> tuple[float, float
 
 
 def resolve_data_source() -> tuple[dict[str, pd.DataFrame] | None, str | None]:
-    st.sidebar.header("Data Source")
+    st.sidebar.header("Data source")
+    st.sidebar.caption(
+        "Connect to BigQuery marts built by dbt, or fall back to exported CSVs. "
+        "Set `GCP_PROJECT_ID`, `BIGQUERY_DATASET`, and `GOOGLE_APPLICATION_CREDENTIALS` in your shell before launching."
+    )
     source_mode = st.sidebar.radio(
         "Mode",
         options=["BigQuery", "Artifacts CSV", "Upload CSV"],
         index=0,
-        help="BigQuery est recommandé pour un dashboard interactif sur des données fraîches.",
+        help="BigQuery is recommended for interactive reporting on fresh warehouse tables.",
     )
 
     if source_mode == "BigQuery":
@@ -281,21 +285,26 @@ def resolve_data_source() -> tuple[dict[str, pd.DataFrame] | None, str | None]:
         default_location = os.getenv("BIGQUERY_LOCATION", "US")
 
         with st.sidebar.form("bigquery_connection"):
-            project = st.text_input("GCP project", value=default_project)
-            dataset = st.text_input("BigQuery dataset", value=default_dataset)
+            project = st.text_input("GCP project", value=default_project, placeholder="your-gcp-project")
+            dataset = st.text_input("BigQuery dataset", value=default_dataset, placeholder="onchain_intelligence")
             location = st.text_input("Location", value=default_location)
             submitted = st.form_submit_button("Load from BigQuery", use_container_width=True)
 
         if submitted:
             if not project or not dataset:
-                st.sidebar.error("Renseigne `GCP project` et `BigQuery dataset`.")
+                st.sidebar.error("Enter both GCP project and BigQuery dataset.")
             else:
                 try:
-                    st.session_state["dashboard_frames"] = load_bigquery_frames(project, dataset, location)
+                    with st.sidebar.status("Querying BigQuery marts…", expanded=False) as status:
+                        st.session_state["dashboard_frames"] = load_bigquery_frames(project, dataset, location)
+                        status.update(label="BigQuery load complete", state="complete")
                     st.session_state["dashboard_source_label"] = f"BigQuery · {project}.{dataset} ({location})"
                     st.session_state["dashboard_source_mode"] = source_mode
                 except Exception as exc:
-                    st.sidebar.error(f"BigQuery error: {exc}")
+                    st.sidebar.error(
+                        "Could not load from BigQuery. Confirm ADC/keyfile credentials, "
+                        f"dataset location, and that dbt marts exist. Details: {exc}"
+                    )
 
         if st.session_state.get("dashboard_source_mode") == source_mode and "dashboard_frames" in st.session_state:
             return st.session_state["dashboard_frames"], st.session_state.get("dashboard_source_label")
@@ -305,52 +314,73 @@ def resolve_data_source() -> tuple[dict[str, pd.DataFrame] | None, str | None]:
     if source_mode == "Artifacts CSV":
         frames = load_local_frames()
         if frames is None:
-            st.sidebar.warning("Les exports ne sont pas encore présents dans `artifacts/`.")
+            st.sidebar.warning(
+                "No CSVs found in `artifacts/`. Run `scripts/run_bigquery_exports.py` after dbt, "
+                "or switch to Upload CSV."
+            )
             return None, None
-        return frames, "Artifacts CSV · dossier local"
+        return frames, "Artifacts CSV · local folder"
 
     frames = load_uploaded_frames()
     if frames is None:
-        st.sidebar.info("Charge les quatre CSV exportés pour activer le dashboard.")
+        st.sidebar.info("Upload all four exported CSVs to unlock the dashboard.")
         return None, None
-    return frames, "Upload CSV · session courante"
+    return frames, "Upload CSV · current session"
 
 
 def render_empty_state() -> None:
     st.markdown(
         """
         <div class="hero">
-            <div class="hero-kicker">Interactive Reporting</div>
+            <div class="hero-kicker">Interactive reporting</div>
             <h1 class="hero-title">Stablecoin Intelligence Warehouse</h1>
             <p class="hero-subtitle">
-                Le dashboard est prêt, mais aucune source n'est encore connectée.
-                Dans la barre latérale, choisis <strong>BigQuery</strong>, renseigne ton projet et ton dataset,
-                puis clique sur <strong>Load from BigQuery</strong>. Les modes CSV restent disponibles en secours.
+                Monitor USDC, USDT, and DAI activity on Ethereum from dbt marts in BigQuery.
+                Connect a data source in the sidebar to load Overview, Assets, Wallets, and Ops Brief.
             </p>
-            <div class="source-chip">Mode recommandé: BigQuery live</div>
+            <div class="source-chip">Recommended: BigQuery live · CSV fallback available</div>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    st.markdown("### Ce que le dashboard attend")
-    st.markdown(
-        """
-        - Des tables `dbt` déjà construites dans ton dataset BigQuery
-        - Un accès GCP valide via `GOOGLE_APPLICATION_CREDENTIALS`
-        - Ou, à défaut, les quatre exports CSV du dossier `artifacts/`
-        """
-    )
+    col_a, col_b = st.columns(2)
+    with col_a:
+        st.markdown("#### What you will see")
+        st.markdown(
+            """
+            - Network KPIs and stablecoin share of Ethereum transactions
+            - Per-asset transfer volume, mint, burn, and net issuance
+            - Wallet ranking by net flow, inflow, outflow, or activity
+            - An auto-generated ops brief with downloadable LLM context
+            """
+        )
+    with col_b:
+        st.markdown("#### Before you connect")
+        st.markdown(
+            """
+            - Build dbt models into your BigQuery dataset (`dbt seed` → `dbt run`)
+            - Authenticate GCP (`GOOGLE_APPLICATION_CREDENTIALS` or ADC)
+            - Or drop the four export CSVs into `artifacts/` / Upload CSV
+            """
+        )
 
+    st.markdown("#### Quick start")
     st.code(
         "\n".join(
             [
-                "dbt seed",
-                "dbt run --vars '{\"lookback_days\": 30}'",
+                "export GCP_PROJECT_ID=your-gcp-project",
+                "export BIGQUERY_DATASET=onchain_intelligence",
+                "export GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json",
+                "dbt seed && dbt run --vars '{\"lookback_days\": 30}'",
                 "streamlit run streamlit_app.py",
             ]
         ),
         language="bash",
+    )
+    st.caption(
+        "No credentials in this environment? The empty state above is intentional for portfolio demos — "
+        "it does not fabricate live warehouse screenshots."
     )
 
 
@@ -358,12 +388,12 @@ def render_header(latest_day: pd.Timestamp, source_label: str, date_label: str) 
     st.markdown(
         f"""
         <div class="hero">
-            <div class="hero-kicker">Onchain BI Reporting</div>
+            <div class="hero-kicker">On-chain BI reporting</div>
             <h1 class="hero-title">Stablecoin Intelligence Warehouse</h1>
             <p class="hero-subtitle">
-                Reporting interactif pour suivre l'activité stablecoin sur Ethereum, comparer USDC, USDT et DAI,
-                et identifier rapidement les wallets ou journées qui méritent une revue opérationnelle.
-                Dernière date couverte: <strong>{latest_day.date()}</strong>.
+                Track Ethereum stablecoin activity, compare USDC, USDT, and DAI, and surface wallets
+                or days that warrant operational review.
+                Latest covered date: <strong>{latest_day.date()}</strong>.
             </p>
             <div class="source-chip">{source_label} · {date_label}</div>
         </div>
@@ -477,7 +507,10 @@ def render_overview(frames: dict[str, pd.DataFrame], share_is_estimated: bool) -
         metric_card("Active Wallets", format_number(latest_wallets), f"Delta vs 7d avg: {format_delta(latest_wallets - prior_wallets, 0)}")
 
     if share_is_estimated:
-        st.caption("La part réseau est recalculée sur les assets sélectionnés. Le compteur de wallets agrège les volumes par asset et peut surcompter les wallets présents sur plusieurs stablecoins.")
+        st.caption(
+            "Network share is recomputed for the selected assets. "
+            "Active-wallet totals are summed per asset and may double-count wallets active on more than one stablecoin."
+        )
 
     left, right = st.columns((1.35, 1))
     with left:
@@ -526,7 +559,7 @@ def render_assets(frames: dict[str, pd.DataFrame], asset_metric: str) -> None:
     flows = frames["stablecoin_daily_flows"].sort_values("block_date")
     assets = sorted(flows["asset_symbol"].dropna().unique().tolist())
     if not assets:
-        st.info("Aucun asset disponible avec les filtres courants.")
+        st.info("No assets available for the current filters.")
         return
 
     selected_asset = st.selectbox("Stablecoin", options=assets, index=0)
@@ -595,7 +628,7 @@ def render_assets(frames: dict[str, pd.DataFrame], asset_metric: str) -> None:
 def render_wallets(frames: dict[str, pd.DataFrame], top_wallets_limit: int) -> None:
     wallets = frames["stablecoin_wallet_activity"].copy()
     if wallets.empty:
-        st.info("Aucun wallet disponible avec les filtres courants.")
+        st.info("No wallets available for the current filters.")
         return
 
     ranking_mode = st.radio(
@@ -690,7 +723,10 @@ def main() -> None:
 
     frames = prepare_dataframes(raw_frames)
     if any(frame.empty for frame in frames.values()):
-        st.warning("La source a répondu, mais au moins un dataset est vide. Vérifie que les tables dbt sont bien construites dans BigQuery.")
+        st.warning(
+            "The source responded, but at least one dataset is empty. "
+            "Confirm that dbt marts were built successfully in BigQuery."
+        )
         return
 
     filters = render_sidebar_filters(frames)
@@ -703,7 +739,7 @@ def main() -> None:
     )
 
     if filtered_frames["stablecoin_daily_flows"].empty or filtered_frames["stablecoin_network_share"].empty:
-        st.warning("Les filtres actuels ne retournent aucune donnée.")
+        st.warning("Current filters return no rows. Widen the date range or re-select assets.")
         return
 
     latest_day = filtered_frames["stablecoin_network_share"]["block_date"].max()

@@ -1,5 +1,8 @@
 {{ config(materialized='table') }}
 
+-- Stablecoin share of Ethereum transaction activity for the lookback window.
+-- Grain: block_date. Compares monitored-asset txs to fct_daily_network_activity.
+
 with stablecoin_transfers as (
   select
     t.block_date,

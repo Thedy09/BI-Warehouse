@@ -1,12 +1,36 @@
+# Python
 .venv/
+venv/
 __pycache__/
-*.pyc
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environment & secrets
 .env
-.dbt/
+.env.*
+!.env.example
 .streamlit/secrets.toml
+**/service-account*.json
+**/*credentials*.json
+
+# dbt
+.dbt/
 logs/
 target/
 dbt_packages/
+package-lock.yml
+
+# Local exports (may contain project-specific warehouse dumps)
 artifacts/*.csv
 artifacts/*.json
 artifacts/*.md
+!artifacts/.gitkeep
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+*.swp

@@ -2,40 +2,73 @@
 
 ## Goal
 
-Turn public Ethereum blockchain tables into decision-ready datasets that a BI team can use for stablecoin monitoring, reporting, and AI-assisted analysis.
+Turn public Ethereum blockchain tables into decision-ready datasets that a BI or risk team can use for stablecoin monitoring, reporting, and AI-assisted analysis.
 
-## Proposed flow
+## End-to-end flow
 
-1. Public on-chain data lands in BigQuery through Google Cloud public datasets.
-2. `dbt` models clean and reshape raw blockchain structures into analytics-friendly tables.
-3. Python export scripts materialize selected outputs into CSV artifacts for lightweight sharing and downstream AI tooling.
-4. A briefing script packages recent changes into a Markdown summary and a machine-readable JSON context bundle.
+```mermaid
+flowchart TB
+  subgraph ingest [1 · Ingest]
+    Pub["bigquery-public-data<br/>goog_blockchain_ethereum_mainnet_us"]
+    Seed["seeds/monitored_assets.csv<br/>real USDC · USDT · DAI metadata"]
+  end
+
+  subgraph transform [2 · Transform dbt]
+    Src["sources.yml"]
+    Stg["staging/*<br/>normalize addresses, timestamps, lookback"]
+    Mart["marts/*<br/>facts + wallet dimension"]
+  end
+
+  subgraph consume [3 · Consume]
+    Dash["streamlit_app.py<br/>Overview · Assets · Wallets · Ops Brief"]
+    Exp["scripts/run_bigquery_exports.py → CSV"]
+    LLM["scripts/build_llm_brief.py → Markdown + JSON"]
+  end
+
+  Pub --> Src
+  Seed --> Stg
+  Src --> Stg --> Mart
+  Mart --> Dash
+  Mart --> Exp --> LLM
+```
+
+1. Public on-chain data is available in BigQuery via Google Cloud public datasets.
+2. `dbt` cleans and reshapes raw structures into analytics-friendly staging views and marts.
+3. Streamlit reads marts live (or via CSV exports). Export + brief scripts support offline sharing and LLM context packs.
 
 ## Layering
 
 ### Sources
 
-- Ethereum blocks
-- Ethereum transactions
-- Ethereum receipts
-- Ethereum token transfers
-- Ethereum accounts
-- A small stablecoin reference seed with real contract metadata
+| Source | Role |
+| --- | --- |
+| `blocks` | Daily block counts and base-fee context |
+| `transactions` | Network activity and sender/receiver counts |
+| `receipts` | Gas used, effective gas price, success status |
+| `token_transfers` | ERC-20 transfer events for monitored contracts |
+| `accounts` | Contract vs EOA flag for wallet monitoring |
+| `monitored_assets` seed | Real issuer / symbol / decimals / contract address |
 
 ### Staging
 
-The staging layer standardizes addresses, timestamps, numeric types, and recent filtering logic.
+Staging standardizes addresses (lowercase), timestamps/dates, numeric casts, and applies a configurable `lookback_days` filter (default 30) so rebuilds stay cost-aware.
 
 ### Marts
 
-- Daily network health
-- Stablecoin daily flow monitoring
-- Stablecoin share of network activity
-- Stablecoin wallet monitoring
+| Model | Business question |
+| --- | --- |
+| `fct_daily_network_activity` | How healthy / busy was Ethereum today? |
+| `fct_stablecoin_daily_flows` | Per asset: volume, mint, burn, net issuance, active wallets |
+| `fct_stablecoin_network_share` | What share of network txs involved tracked stablecoins? |
+| `dim_stablecoin_wallet_activity` | Which wallets show notable inflow / outflow / net flow? |
 
-## Why this is a good portfolio shape
+## Design choices
 
-- It looks like a real analytics engineering repo instead of a one-off notebook.
-- It demonstrates business-facing marts, not just raw exploration.
-- It shows how Python can support analytics operations without replacing SQL modeling.
-- It leaves room for production extensions such as labeled wallet reference sources, Looker Studio dashboards, and AI-based triage or anomaly explanations.
+- **Warehouse-first:** SQL models are the source of truth; Python supports ops, not ad-hoc notebooks as the product.
+- **Real contracts only:** the seed holds public contract metadata; no fabricated transfer events live in git.
+- **Lookback var:** `lookback_days` keeps iterative `dbt run` affordable while still producing recent monitoring windows.
+- **Dual serving paths:** live BigQuery for demos with credentials; CSV artifacts for portable reviews.
+
+## Natural extensions (not in scope of this repo)
+
+Labeled wallet reference tables, scheduled dbt jobs, Looker Studio / Metabase boards, and anomaly scoring on top of the existing marts.

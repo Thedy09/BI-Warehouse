@@ -1,5 +1,8 @@
 {{ config(materialized='table') }}
 
+-- Per-stablecoin daily flows for monitored assets (USDC, USDT, DAI).
+-- Grain: block_date + asset_symbol. Mint/burn inferred via the zero address.
+
 with stablecoin_transfers as (
   select
     t.block_date,

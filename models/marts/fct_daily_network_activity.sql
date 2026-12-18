@@ -1,5 +1,8 @@
 {{ config(materialized='table') }}
 
+-- Daily Ethereum network health: tx counts, active participants, gas, base fee.
+-- Grain: block_date. Joins staging transactions + receipts + blocks.
+
 with tx_base as (
   select
     t.block_date,
